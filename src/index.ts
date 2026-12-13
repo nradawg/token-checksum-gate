@@ -42,3 +42,5 @@ export {
   type RejectedVerdict,
   type Verdict,
 } from './gate.js';
+
+export { scanJsonl, scanValue, type ScanFinding } from './scan.js';
