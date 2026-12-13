@@ -107,6 +107,30 @@ Spec problems throw `TokenSpecError`. Candidate problems return a verdict. The s
 
 `matchToken` runs several specs at once and refuses to break a tie. Two specs accepting the same string returns `status: 'ambiguous'` with both ids, rather than the first match. Overlapping specs are common, since a prefixless base62 format of a given length is a superset of every other format of that shape, and returning list order as though it were evidence attributes the finding to the wrong vendor. Attribution is normally the reason the finding is being made.
 
+## Scanning what an agent setup already holds
+
+`scanValue` walks any JSON shaped value and reports every substring that passes a spec. It takes provider message arrays as they are: Anthropic `tool_use` input and `tool_result` content, OpenAI `tool_calls` whose `function.arguments` is a JSON string, a whole request body. No block type is hard coded, every string at every depth is searched.
+
+```ts
+import { scanValue, scanJsonl } from 'token-checksum-gate';
+
+const findings = scanValue(messages, [spec]);
+// [{ path: [1, 'content', 1, 'input', 'env', 'API_KEY'], start: 0, end: 39, specId: 'acme-api-key' }]
+
+scanJsonl(exportText, [spec]);   // same, path starts with the 1 based line number
+```
+
+A finding carries the path and offsets, never the token text, so it can be logged. A candidate must end at the end of the string or at a character outside the spec's alphabet. A spec with no prefix needs the same boundary on the left. Object keys are not searched.
+
+The same scan runs from the command line, for CI:
+
+```bash
+npx token-checksum-gate --specs specs.json transcript.jsonl request.json
+cat export.jsonl | npx token-checksum-gate --specs specs.json --json
+```
+
+`specs.json` holds one spec object or an array of them. Exit code 0 means no well formed token was found, 1 means at least one was, 2 means a usage, file or spec error. A file that parses as one JSON document is scanned as a value, anything else line by line as JSONL.
+
 ## Known limitations
 
 **Accepting is a statement about shape, not about validity.** A string that passes carries a checksum consistent with its own payload. Anyone who knows the format can produce one, and this module will happily do it for you through `sealToken`. Whether a token was ever issued or is still live is a question only the issuer can answer, and answering it is the network contact this module exists to avoid.
@@ -121,13 +145,13 @@ Spec problems throw `TokenSpecError`. Candidate problems return a verdict. The s
 
 **`sealToken` produces structurally valid strings, not credentials.** It exists so fixtures can be assembled at runtime instead of pasted into a repository as literals that look exactly like leaked keys to every scanner that reads it afterwards. Nothing it returns has been issued by anyone.
 
-**No parsing.** This checks a candidate you already have. Finding candidates in a file, deciding where one ends, and handling the many ways a token gets wrapped or escaped in source are all somebody else's job.
+**Almost no parsing.** `checkToken` checks a candidate you already have. `scanValue` only does a bounded substring search inside strings. Handling the many ways a token gets wrapped, split or escaped in source is still somebody else's job.
 
 ## Test
 
 ```bash
 npm install
-npm test   # 121 tests
+npm test   # 136 tests
 ```
 
 The suite keeps the wrong implementations in `test/support.ts` and attacks the right ones with them: the float fold, the unguarded running modulus, and the ASCII arithmetic position lookup. Several tests assert that a token minted by a naive implementation is rejected, and that the eight character fixture passes under both, which is the point.
